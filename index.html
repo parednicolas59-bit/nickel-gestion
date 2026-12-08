@@ -182,7 +182,7 @@ window.addEventListener('online', async () => {
 </script>
 <script>
 const SK='nick_v5';
-const APP_VERSION='v14.11f';
+const APP_VERSION='v14.12';
 // Aviso de versión nueva: compara con el index.html publicado (sin caché)
 (function(){
   const base=location.href.split('#')[0].split('?')[0];
@@ -353,7 +353,23 @@ function mergeDatos(W,L){
   }
   return n;
 }
+// ===== Achicar turnos de caja: el resumen guardaba copia completa de cada venta (duplicado) =====
+// La pantalla recalcula todo desde data.ventas, así que en el resumen alcanza con totales e IDs.
+function _resumenLiviano(t){
+  if(!t||t._liviano)return t;
+  const ids=a=>(a||[]).map(x=>x&&x.id).filter(x=>x!=null);
+  const medios={};Object.entries(t.medios||{}).forEach(([k,v])=>{if(v)medios[k]=v;});
+  return{_liviano:1,ventasIds:ids(t.ventasTurno),medios,porVendedor:t.porVendedor||{},
+    totalVentas:t.totalVentas||0,totalEgresos:t.totalEgresos||0,totalFinancieras:t.totalFinancieras||0,
+    totalCobrCredivip:t.totalCobrCredivip||0,totalCobrRapicuota:t.totalCobrRapicuota||0,totalCobrPagares:t.totalCobrPagares||0,
+    cantCredivip:(t.cobranzaCredivipTurno||[]).length,cantRapicuota:(t.cobranzaRapicuotaTurno||[]).length,cantPagares:(t.cobranzaPagaresTurno||[]).length,cantEgresos:(t.egresosTurno||[]).length,
+    saldoEfectivo:t.saldoEfectivo||0,saldoEfectivoFinancieras:t.saldoEfectivoFinancieras||0};
+}
+function _compactarTurnos(d){
+  (d&&d.turnosCaja||[]).forEach(t=>{if(t.resumen&&!t.resumen._liviano)t.resumen=_resumenLiviano(t.resumen);});
+}
 function save(d){
+  _compactarTurnos(d);
   d._lastSaved=Math.max(Date.now(),(d._lastSaved||0)+1);d._wts=d._lastSaved;d._v=APP_VERSION;
   try{localStorage.setItem(SK,JSON.stringify(d));}catch(e){}
   if(window._firebaseReady&&window._fbSave)window._fbSave(d);
@@ -539,11 +555,11 @@ function bindLogin(){
 }
 
 function renderApp(){
-  const allTabs=['dashboard','ventas','egresos','productos','pedidos','proveedores','contactos','vendedores','categorias','caja','nbch','brubank','galicia','rapicuota','credil','mercadopago','supervielle','cobranza-credivip','cobranza-rapicuota','cobranza-pagares','cheques','celulares','ingresos-stock','informes','financiera','usuarios'];
+  const allTabs=['dashboard','ventas','egresos','productos','pedidos','proveedores','contactos','vendedores','categorias','caja','nbch','brubank','galicia','rapicuota','credil','mercadopago','supervielle','cobranza-rapicuota','cobranza-pagares','cheques','celulares','ingresos-stock','informes','financiera','usuarios'];
   const labels={dashboard:'Dashboard',ventas:'Ventas',egresos:'Egresos',productos:'Productos',pedidos:'📦 Pedidos',proveedores:'Proveedores',contactos:'Contactos',vendedores:'Vendedores',categorias:'Categorías',caja:'Caja',nbch:'💳 NBCH',brubank:'🏦 Brubank',galicia:'🏦 Galicia',rapicuota:'🟣 Rapicuota',credil:'🟢 Credil',mercadopago:'💙 Mercado Pago',supervielle:'🏦 Supervielle','cobranza-credivip':'🟠 Cobr. CrediVIP','cobranza-rapicuota':'🟣 Cobr. Rapicuota','cobranza-pagares':'📄 Cobr. Pagarés',cheques:'📄 Cheques',celulares:'📱 Celulares','ingresos-stock':'📥 Ingresos stock',informes:'Informes',financiera:'Financiera',usuarios:'Usuarios'};
   // Caja solo para admin y Yamila (userId 2)
   const tieneCaja=currentUser.role==='admin'||currentUser.id===2;
-  const tabsVendedor=['ventas','productos','contactos','cobranza-credivip','cobranza-rapicuota','cobranza-pagares','financiera'];
+  const tabsVendedor=['ventas','productos','contactos','cobranza-rapicuota','cobranza-pagares','financiera'];
   if(tieneCaja&&currentUser.role!=='admin')tabsVendedor.push('caja');
   const tabs=currentUser.role==='admin'?allTabs:tabsVendedor;
   if(!tabs.includes(tab))tab=tabs[0];
@@ -576,7 +592,6 @@ function renderTab(){
   if(tab==='credil')return renderCredil();
   if(tab==='mercadopago')return renderMercadoPago();
   if(tab==='supervielle')return renderSupervielle();
-  if(tab==='cobranza-credivip')return renderCobranza('credivip');
   if(tab==='cobranza-rapicuota')return renderCobranza('rapicuota');
   if(tab==='cobranza-pagares')return renderCobranzaPagares();
   if(tab==='cheques')return renderCheques();
@@ -729,7 +744,6 @@ function renderDash(){
   const saldoGalicia=getSaldoGalicia();
   const saldoMp=getSaldoMp();
   const saldoSupervielle=getSaldoSupervielle();
-  const saldoCobranzaCredivip=getSaldoCobranza('credivip');
   const saldoCobranzaRapicuota=getSaldoCobranza('rapicuota');
   const saldoCobranzaPagares=getSaldoCobranzaPagares();
   // Cheques próximos a vencer (2 días)
@@ -794,7 +808,6 @@ function renderDash(){
     <div class="resumen-item"><div class="resumen-ico" style="background:rgba(255,77,77,0.18)">🏦</div><div><div class="resumen-label">Galicia — Saldo cta.</div><div class="resumen-val" style="color:#ff4d4d">${fmt(saldoGalicia)}</div></div></div>
     <div class="resumen-item"><div class="resumen-ico" style="background:rgba(0,207,170,0.18)">🏦</div><div><div class="resumen-label">Supervielle — Saldo</div><div class="resumen-val" style="color:#00cfaa">${fmt(saldoSupervielle)}</div></div></div>
     <div class="resumen-item"><div class="resumen-ico" style="background:rgba(0,174,243,0.18)">💙</div><div><div class="resumen-label">Mercado Pago — Saldo</div><div class="resumen-val" style="color:#00aef3">${fmt(saldoMp)}</div>${saldoMp>0?`<button onclick="window._cobrarMP&&window._cobrarMP()" style="margin-top:6px;padding:4px 10px;border-radius:6px;border:none;background:#16a34a;color:#fff;font-size:11px;cursor:pointer;font-weight:600">✓ Cobrado</button>`:''}</div></div>
-    <div class="resumen-item"><div class="resumen-ico" style="background:rgba(245,158,11,0.18)">🟠</div><div><div class="resumen-label">Cobr. CrediVIP — Saldo</div><div class="resumen-val" style="color:#fbbf24">${fmt(saldoCobranzaCredivip)}</div></div></div>
     <div class="resumen-item"><div class="resumen-ico" style="background:rgba(139,92,246,0.18)">🟣</div><div><div class="resumen-label">Cobr. Rapicuota — Saldo</div><div class="resumen-val" style="color:#a78bfa">${fmt(saldoCobranzaRapicuota)}</div></div></div>
     <div class="resumen-item"><div class="resumen-ico" style="background:rgba(56,189,248,0.18)">📄</div><div><div class="resumen-label">Cobr. Pagarés — Saldo</div><div class="resumen-val" style="color:#38bdf8">${fmt(saldoCobranzaPagares)}</div></div></div>
     ${currentUser.role==='admin'?`<div class="resumen-item" style="cursor:pointer" onclick="tab='cheques';render()">
@@ -1339,7 +1352,7 @@ function renderProveedores(){
   </div>`;
 }
 
-const FUENTES_EGRESO=['Caja efectivo','Caja transferencia','Supervielle','NBCH','Brubank','Galicia','Mercado Pago','Cobr. CrediVIP','Cobr. Rapicuota','Capital propio','DolarApp','Otro'];
+const FUENTES_EGRESO=['Caja efectivo','Caja transferencia','Supervielle','NBCH','Brubank','Galicia','Mercado Pago','Cobr. Rapicuota','Capital propio','DolarApp','Otro'];
 const FUENTE_EGRESO_COLOR={'Caja efectivo':'#4ade80','Caja transferencia':'#38bdf8','Supervielle':'#00cfaa','NBCH':'#a78bfa','Brubank':'#f87171','Galicia':'#ff4d4d','Mercado Pago':'#00aef3','Cobr. CrediVIP':'#f97316','Cobr. Rapicuota':'#c4b5fd','Capital propio':'#fbbf24','DolarApp':'#a0c4ff','Otro':'#94a3b8'};
 
 // ===== CUENTA NBCH =====
@@ -2260,7 +2273,7 @@ function calcTotalesTurno(turno){
     return true;
   });
   const egresosTurno=(data.egresos||[]).filter(e=>e.pagado&&e.fecha===fechaTurno);
-  const cobranzaCredivipTurno=(data.cobranzaCredivip||[]).filter(c=>c.monto>0&&c.fecha===fechaTurno);
+  const cobranzaCredivipTurno=[]; // Cobranza CrediVIP ya no se usa
   const cobranzaRapicuotaTurno=(data.cobranzaRapicuota||[]).filter(c=>c.monto>0&&c.fecha===fechaTurno);
   const cobranzaPagaresTurno=(data.cobranzaPagares||[]).filter(c=>c.monto>0&&c.fecha===fechaTurno);
   const totalCobrCredivip=cobranzaCredivipTurno.reduce((s,c)=>s+c.monto,0);
@@ -2407,17 +2420,9 @@ function renderCaja(){
       </div>
 
       <!-- CAJA FINANCIERAS -->
-      ${(tot.totalCobrCredivip>0||tot.totalCobrRapicuota>0||tot.totalCobrPagares>0)?`
+      ${(tot.totalCobrRapicuota>0||tot.totalCobrPagares>0)?`
       <div style="background:rgba(255,255,255,0.03);border:1px solid rgba(245,158,11,0.2);border-radius:10px;padding:12px">
         <div style="font-size:11px;font-weight:700;color:#fbbf24;text-transform:uppercase;letter-spacing:.8px;margin-bottom:10px">💼 CAJA FINANCIERAS</div>
-        ${tot.totalCobrCredivip>0?`
-        <div style="display:flex;justify-content:space-between;align-items:center;padding:8px 0;border-bottom:1px solid rgba(255,255,255,0.05)">
-          <div>
-            <span style="font-size:13px;font-weight:600;color:#fbbf24">🟠 CrediVIP</span>
-            <span style="font-size:11px;color:#64748b;margin-left:8px">${tot.cobranzaCredivipTurno.length} cobro${tot.cobranzaCredivipTurno.length!==1?'s':''}</span>
-          </div>
-          <span style="font-size:14px;font-weight:700;color:#fbbf24">${fmt(tot.totalCobrCredivip)}</span>
-        </div>`:``}
         ${tot.totalCobrRapicuota>0?`
         <div style="display:flex;justify-content:space-between;align-items:center;padding:8px 0;border-bottom:1px solid rgba(255,255,255,0.05)">
           <div>
@@ -3825,7 +3830,7 @@ function bindApp(){
     turno.cierre={hora:getHoraActual(),ts:ahora};
     turno.estado='cerrado';
     turno.vistoPorAdmin=false;
-    turno.resumen=tot;
+    turno.resumen=_resumenLiviano(tot);
     save(data);
     // Generar comprobante y abrir WhatsApp para admin
     const user=data.users.find(u=>u.role==='admin');
@@ -3849,7 +3854,6 @@ function bindApp(){
       ``,
       ...(tot.totalFinancieras>0?[
         `💼 *COBROS FINANCIERAS*`,
-        tot.totalCobrCredivip>0?`🟠 CrediVIP (${tot.cobranzaCredivipTurno.length} cobros): $${tot.totalCobrCredivip.toLocaleString('es-AR')}`:'',
         tot.totalCobrRapicuota>0?`🟣 Rapicuota (${tot.cobranzaRapicuotaTurno.length} cobros): $${tot.totalCobrRapicuota.toLocaleString('es-AR')}`:'',
         tot.totalCobrPagares>0?`📄 Pagarés (${tot.cobranzaPagaresTurno.length} cobros): $${tot.totalCobrPagares.toLocaleString('es-AR')}`:'',
         `💼 *Total financieras: $${tot.totalFinancieras.toLocaleString('es-AR')}*`,
@@ -4392,8 +4396,7 @@ function bindApp(){
   // ===== COBRANZA =====
   const ncobrbtn=q('nueva-cobranza-btn');
   if(ncobrbtn)ncobrbtn.onclick=()=>{
-    const tipo=tab==='cobranza-credivip'?'credivip':'rapicuota';
-    modal={type:'nueva-cobranza-'+tipo};render();
+    modal={type:'nueva-cobranza-rapicuota'};render();
   };
   // Cobranza Pagarés
   const ncpbtn=q('nueva-cobranza-pagares-btn');
